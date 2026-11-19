@@ -89,7 +89,7 @@ class _InventoryPageState extends State<InventoryPage>
   String? _selectedReason;
   List<String> get _reasonOptions => _direction == MovementDirection.inbound
       ? const [
-          'Already in Office'
+          'Already in Office',
           'New Purchase',
           'Extra Return from Installation',
           'Not Working',
