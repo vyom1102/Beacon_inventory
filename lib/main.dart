@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:excel/excel.dart' hide Border;
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -97,7 +98,6 @@ class _InventoryPageState extends State<InventoryPage>
           'Removed from Demo Deployment',
           'Return from Internal Testing',
           'Other',
-
         ]
       : const [
           'New Deployment',
@@ -109,6 +109,7 @@ class _InventoryPageState extends State<InventoryPage>
         ];
   bool _loading = true;
   bool _saving = false;
+  bool _validatingExcel = false;
   String? _loadError;
   Timer? _bluetoothCheckTimer;
   bool _formVisible = true;
@@ -268,6 +269,102 @@ class _InventoryPageState extends State<InventoryPage>
     } on Exception catch (error) {
       if (mounted) {
         _showMessage('Could not save this scan: $error', isError: true);
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _uploadExcel() async {
+    if (_saving) return;
+    _validatingExcel = true;
+    final valid = _formKey.currentState!.validate();
+    _validatingExcel = false;
+    if (!valid) return;
+    final picked = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['xlsx'],
+    );
+    if (picked.isEmpty || !mounted) return;
+    setState(() => _saving = true);
+    try {
+      final file = picked.single;
+      if (file.path == null) throw StateError('Could not read the Excel file.');
+      final bytes = await File(file.path!).readAsBytes();
+      final workbook = Excel.decodeBytes(bytes);
+      if (workbook.tables.isEmpty) throw StateError('The workbook is empty.');
+      final rows = workbook.tables.values.first.rows;
+      if (rows.isEmpty ||
+          rows.first.isEmpty ||
+          rows.first.first?.value?.toString().trim().toLowerCase() != 'name') {
+        throw StateError('The first column must have a Name header.');
+      }
+      final save = InventoryApi.isConfigured
+          ? InventoryApi().saveMovement
+          : InventoryStore.instance.saveScan;
+      final failures = <String>[];
+      var saved = 0;
+      for (var index = 1; index < rows.length; index++) {
+        final name = rows[index].isEmpty
+            ? ''
+            : rows[index].first?.value?.toString().trim() ?? '';
+        if (name.isEmpty) {
+          failures.add('Row ${index + 1}: missing Name');
+          continue;
+        }
+        if (name.length > 150) {
+          failures.add('Row ${index + 1}: $name (Name exceeds 150 characters)');
+          continue;
+        }
+        final bluetoothId = _latestByBarcode[name]?.bluetoothId ?? '';
+        try {
+          await save(
+            barcode: name,
+            venue: _venueController.text.trim(),
+            personName: _personController.text.trim(),
+            reason: _selectedReason == 'Other'
+                ? _reasonController.text.trim()
+                : _selectedReason!,
+            reference: _referenceController.text.trim(),
+            remarks: _remarksController.text.trim(),
+            bluetoothId: bluetoothId,
+            isActive: null,
+            batteryPercent: null,
+            direction: _direction,
+          );
+          saved++;
+        } on StateError catch (error) {
+          failures.add('Row ${index + 1}: $name (${error.message})');
+        } on Exception catch (error) {
+          failures.add('Row ${index + 1}: $name ($error)');
+        }
+      }
+      await _loadScans();
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Excel upload results'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Text(
+                '$saved uploaded · ${failures.length} errors'
+                '${failures.isEmpty ? '' : '\n\n${failures.join('\n')}'}',
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } on Exception catch (error) {
+      if (mounted) {
+        _showMessage('Could not upload Excel: $error', isError: true);
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -454,6 +551,18 @@ class _InventoryPageState extends State<InventoryPage>
                   ),
                 ),
                 const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _saving ? null : _uploadExcel,
+                    icon: const Icon(Icons.upload_file_outlined),
+                    label: const Text('Upload Excel'),
+                  ),
+                ),
+                const Text(
+                  'Use an .xlsx file with Name in the first column. Fill the movement form first.',
+                ),
+                const SizedBox(height: 18),
                 _fieldLabel('BEACON BARCODE'),
                 TextFormField(
                   controller: _barcodeController,
@@ -464,8 +573,9 @@ class _InventoryPageState extends State<InventoryPage>
                     hintText: 'e.g. IW25',
                     counterText: '',
                   ),
-                  validator: (value) =>
-                      _required(value, 'Scan or enter a barcode.'),
+                  validator: (value) => _validatingExcel
+                      ? null
+                      : _required(value, 'Scan or enter a barcode.'),
                 ),
                 const SizedBox(height: 8),
                 SizedBox(
