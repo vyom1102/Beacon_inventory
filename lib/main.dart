@@ -89,6 +89,7 @@ class _InventoryPageState extends State<InventoryPage>
   String? _selectedReason;
   List<String> get _reasonOptions => _direction == MovementDirection.inbound
       ? const [
+          'Already in Office'
           'New Purchase',
           'Extra Return from Installation',
           'Not Working',
@@ -96,6 +97,7 @@ class _InventoryPageState extends State<InventoryPage>
           'Removed from Demo Deployment',
           'Return from Internal Testing',
           'Other',
+
         ]
       : const [
           'New Deployment',
@@ -420,6 +422,38 @@ class _InventoryPageState extends State<InventoryPage>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _saving ? null : _saveScan,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _lime,
+                      foregroundColor: _forest,
+                      padding: const EdgeInsets.symmetric(vertical: 15),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    child: _saving
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                'Save movement',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                              SizedBox(width: 8),
+                              Icon(Icons.arrow_forward_rounded, size: 18),
+                            ],
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 18),
                 _fieldLabel('BEACON BARCODE'),
                 TextFormField(
                   controller: _barcodeController,
@@ -615,38 +649,6 @@ class _InventoryPageState extends State<InventoryPage>
                       ),
                     ),
                   ],
-                ),
-                const SizedBox(height: 18),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: _saving ? null : _saveScan,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: _lime,
-                      foregroundColor: _forest,
-                      padding: const EdgeInsets.symmetric(vertical: 15),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    child: _saving
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                'Save movement',
-                                style: TextStyle(fontWeight: FontWeight.w700),
-                              ),
-                              SizedBox(width: 8),
-                              Icon(Icons.arrow_forward_rounded, size: 18),
-                            ],
-                          ),
-                  ),
                 ),
               ],
             ),
