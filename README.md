@@ -4,6 +4,8 @@ A native Flutter app for recording beacon movements on Android and iOS. The move
 
 Each scan records its barcode, In/Out status, source or destination venue, responsible person's name, reason, optional reference and remarks, and timestamp. In and Out have the same reason choices as the linked inventory form, with an Other field for a custom reason. Repeating the same status for a beacon is blocked. Export the scan history as an Excel spreadsheet through the device's share sheet.
 
+When scanning a beacon for an IN movement, the From venue field is filled with the venue from that beacon's latest OUT movement, replacing any venue already entered. The field remains editable.
+
 ## Requirements
 
 - Flutter SDK

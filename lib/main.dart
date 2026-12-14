@@ -197,6 +197,8 @@ class _InventoryPageState extends State<InventoryPage>
     if (!mounted) return;
     if (barcode == null) return;
     setState(() => _barcodeController.text = barcode);
+    await _fillInboundVenue(barcode);
+    if (!mounted) return;
     final presence = BeaconPresence.instance;
     final bluetoothId = _latestByBarcode[barcode]?.bluetoothId ?? '';
     if (presence.match(barcode, bluetoothId: bluetoothId) == null) {
@@ -216,6 +218,42 @@ class _InventoryPageState extends State<InventoryPage>
       _barcodeController.text = beacon.name;
       _bluetoothIdController.text = beacon.id;
     });
+    await _fillInboundVenue(beacon.name);
+  }
+
+  Future<void> _fillInboundVenue(String barcode) async {
+    if (barcode.isEmpty || _direction != MovementDirection.inbound) return;
+
+    var latest = _latestByBarcode[barcode];
+    if (latest == null) {
+      try {
+        final history = InventoryApi.isConfigured
+            ? await InventoryApi().history(barcode)
+            : await InventoryStore.instance.getScans();
+        for (final scan in history) {
+          if (scan.barcode == barcode) {
+            latest = scan;
+            break;
+          }
+        }
+      } on Exception catch (error) {
+        if (mounted) {
+          _showMessage(
+            'Could not look up the previous venue: $error',
+            isError: true,
+          );
+        }
+        return;
+      }
+    }
+
+    if (!mounted ||
+        _direction != MovementDirection.inbound ||
+        _barcodeController.text.trim() != barcode ||
+        latest?.direction != MovementDirection.outbound) {
+      return;
+    }
+    _venueController.text = latest!.venue;
   }
 
   Future<void> _openInventory() async {
@@ -508,10 +546,15 @@ class _InventoryPageState extends State<InventoryPage>
               ),
             ],
             selected: {_direction},
-            onSelectionChanged: (selection) => setState(() {
-              _direction = selection.first;
-              _selectedReason = null;
-            }),
+            onSelectionChanged: (selection) {
+              setState(() {
+                _direction = selection.first;
+                _selectedReason = null;
+              });
+              if (_direction == MovementDirection.inbound) {
+                _fillInboundVenue(_barcodeController.text.trim());
+              }
+            },
           ),
           const SizedBox(height: 18),
           Form(
