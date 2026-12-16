@@ -14,6 +14,7 @@ import 'dashboard_page.dart';
 import 'beacon_presence.dart';
 import 'scanner_page.dart';
 import 'nearby_beacon_page.dart';
+import 'beacon_name.dart';
 
 const _forest = Color(0xFF173B32);
 const _lime = Color(0xFFB8EA68);
@@ -202,7 +203,16 @@ class _InventoryPageState extends State<InventoryPage>
     final presence = BeaconPresence.instance;
     final bluetoothId = _latestByBarcode[barcode]?.bluetoothId ?? '';
     if (presence.match(barcode, bluetoothId: bluetoothId) == null) {
-      _checkBluetooth();
+      await presence.scanOnce();
+    }
+    if (mounted && _direction == MovementDirection.inbound) {
+      try {
+        await _offerBatteryUpdate(barcode);
+      } on Exception catch (error) {
+        if (mounted) {
+          _showMessage('Could not check beacon: $error', isError: true);
+        }
+      }
     }
   }
 
@@ -219,6 +229,15 @@ class _InventoryPageState extends State<InventoryPage>
       _bluetoothIdController.text = beacon.id;
     });
     await _fillInboundVenue(beacon.name);
+    if (mounted && _direction == MovementDirection.inbound) {
+      try {
+        await _offerBatteryUpdate(beacon.name);
+      } on Exception catch (error) {
+        if (mounted) {
+          _showMessage('Could not check beacon: $error', isError: true);
+        }
+      }
+    }
   }
 
   Future<void> _fillInboundVenue(String barcode) async {
@@ -267,14 +286,81 @@ class _InventoryPageState extends State<InventoryPage>
     if (mounted) _loadScans();
   }
 
+  Future<bool> _offerBatteryUpdate(String barcode) async {
+    final latest = InventoryApi.isConfigured
+        ? (await InventoryApi().history(barcode)).firstOrNull
+        : _latestByBarcode[barcode];
+    if (!mounted || latest?.direction != MovementDirection.inbound) {
+      return false;
+    }
+    final bluetoothId = _bluetoothIdController.text.trim().isNotEmpty
+        ? _bluetoothIdController.text.trim()
+        : latest!.bluetoothId;
+    final batteryPercent = BeaconPresence.instance.batteryPercent(
+      barcode,
+      bluetoothId: bluetoothId,
+    );
+    final update = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Beacon already IN'),
+        content: Text(
+          batteryPercent == null
+              ? '$barcode is already IN. Battery level is unavailable from the current Bluetooth scan. Check its signal again before updating.'
+              : '$barcode is already IN. Update only its saved battery level to approximately $batteryPercent%?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(batteryPercent == null ? 'OK' : 'No'),
+          ),
+          if (batteryPercent != null)
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Update battery'),
+            ),
+        ],
+      ),
+    );
+    if (update == true && batteryPercent != null) {
+      if (InventoryApi.isConfigured) {
+        await InventoryApi().updateBattery(
+          original: latest!,
+          batteryPercent: batteryPercent,
+        );
+      } else {
+        await InventoryStore.instance.updateBattery(
+          original: latest!,
+          batteryPercent: batteryPercent,
+        );
+      }
+      await _loadScans();
+      if (mounted) {
+        setState(_barcodeController.clear);
+        _showMessage('Battery level updated. Beacon remains IN.');
+      }
+    }
+    return true;
+  }
+
   Future<void> _saveScan() async {
-    if (!_formKey.currentState!.validate() || _saving) return;
+    if (_saving) return;
+    final barcode = _barcodeController.text.trim();
+    final nameError = validateBeaconName(barcode);
+    if (nameError != null) {
+      _showMessage(nameError, isError: true);
+      return;
+    }
     setState(() => _saving = true);
     try {
+      if (_direction == MovementDirection.inbound &&
+          await _offerBatteryUpdate(barcode)) {
+        return;
+      }
+      if (!_formKey.currentState!.validate()) return;
       final save = InventoryApi.isConfigured
           ? InventoryApi().saveMovement
           : InventoryStore.instance.saveScan;
-      final barcode = _barcodeController.text.trim();
       final bluetoothId = _bluetoothIdController.text.trim().isNotEmpty
           ? _bluetoothIdController.text.trim()
           : _latestByBarcode[barcode]?.bluetoothId ?? '';
@@ -350,8 +436,9 @@ class _InventoryPageState extends State<InventoryPage>
           failures.add('Row ${index + 1}: missing Name');
           continue;
         }
-        if (name.length > 150) {
-          failures.add('Row ${index + 1}: $name (Name exceeds 150 characters)');
+        final nameError = validateBeaconName(name);
+        if (nameError != null) {
+          failures.add('Row ${index + 1}: $name ($nameError)');
           continue;
         }
         final bluetoothId = _latestByBarcode[name]?.bluetoothId ?? '';
@@ -610,15 +697,14 @@ class _InventoryPageState extends State<InventoryPage>
                 TextFormField(
                   controller: _barcodeController,
                   textCapitalization: TextCapitalization.characters,
-                  maxLength: 150,
+                  maxLength: 10,
                   onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
                     hintText: 'e.g. IW25',
                     counterText: '',
                   ),
-                  validator: (value) => _validatingExcel
-                      ? null
-                      : _required(value, 'Scan or enter a barcode.'),
+                  validator: (value) =>
+                      _validatingExcel ? null : validateBeaconName(value),
                 ),
                 const SizedBox(height: 8),
                 SizedBox(

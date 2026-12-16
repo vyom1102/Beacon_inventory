@@ -16,6 +16,8 @@ class _DashboardPageState extends State<DashboardPage>
   Map<String, List<ScanRecord>> _venues = {};
   bool _loading = true;
   String? _error;
+  String? _venueFilter;
+  MovementDirection? _statusFilter;
 
   @override
   void initState() {
@@ -57,9 +59,7 @@ class _DashboardPageState extends State<DashboardPage>
           latest.putIfAbsent(scan.barcode, () => scan);
         }
         for (final scan in latest.values) {
-          final venue = scan.direction == MovementDirection.inbound
-              ? 'Inventory'
-              : scan.venue;
+          final venue = scan.venue;
           groups.putIfAbsent(venue, () => []).add(scan);
         }
       }
@@ -112,42 +112,87 @@ class _DashboardPageState extends State<DashboardPage>
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
-            if (_venues.isEmpty) const Text('No beacons recorded yet.'),
-            ..._venues.entries.map(
-              (group) => Card(
-                child: ExpansionTile(
-                  title: Text(group.key),
-                  subtitle: Text('${group.value.length} beacons'),
-                  children: group.value
-                      .map(
-                        (scan) => AnimatedBuilder(
-                          animation: BeaconPresence.instance,
-                          builder: (context, _) => ListTile(
-                            title: Text(scan.barcode),
-                            subtitle: Text(
-                              '${scan.direction == MovementDirection.inbound ? 'IN' : 'OUT'} · '
-                              '${scan.isActive == null
-                                  ? 'BLE unknown'
-                                  : scan.isActive!
-                                  ? 'BLE active'
-                                  : 'BLE not detected'}'
-                              '${scan.batteryPercent == null ? '' : ' · Battery ~${scan.batteryPercent}%'}',
-                            ),
-                            trailing:
-                                BeaconPresence.instance.isActive(
-                                  scan.barcode,
-                                  bluetoothId: scan.bluetoothId,
-                                )
-                                ? const Chip(label: Text('Active'))
-                                : const Icon(Icons.chevron_right),
-                            onTap: () => _openHistory(scan.barcode),
-                          ),
-                        ),
-                      )
-                      .toList(),
+            DropdownButtonFormField<String>(
+              initialValue: _venueFilter,
+              decoration: const InputDecoration(labelText: 'Filter by venue'),
+              items: [
+                const DropdownMenuItem<String>(
+                  value: null,
+                  child: Text('All venues'),
                 ),
-              ),
+                ..._venues.keys.map(
+                  (name) => DropdownMenuItem(value: name, child: Text(name)),
+                ),
+              ],
+              onChanged: (value) => setState(() => _venueFilter = value),
             ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<MovementDirection>(
+              initialValue: _statusFilter,
+              decoration: const InputDecoration(labelText: 'Filter by status'),
+              items: const [
+                DropdownMenuItem<MovementDirection>(
+                  value: null,
+                  child: Text('All statuses'),
+                ),
+                DropdownMenuItem(
+                  value: MovementDirection.inbound,
+                  child: Text('IN'),
+                ),
+                DropdownMenuItem(
+                  value: MovementDirection.outbound,
+                  child: Text('OUT'),
+                ),
+              ],
+              onChanged: (value) => setState(() => _statusFilter = value),
+            ),
+            if (_venues.isEmpty) const Text('No beacons recorded yet.'),
+            ..._venues.entries
+                .where(
+                  (group) =>
+                      (_venueFilter == null || group.key == _venueFilter) &&
+                      group.value.any(
+                        (scan) =>
+                            _statusFilter == null ||
+                            scan.direction == _statusFilter,
+                      ),
+                )
+                .map(
+                  (group) => Card(
+                    child: ExpansionTile(
+                      title: Text(group.key),
+                      subtitle: Text(
+                        '${group.value.where((scan) => _statusFilter == null || scan.direction == _statusFilter).length} beacons',
+                      ),
+                      children: group.value
+                          .where(
+                            (scan) =>
+                                _statusFilter == null ||
+                                scan.direction == _statusFilter,
+                          )
+                          .map(
+                            (scan) => AnimatedBuilder(
+                              animation: BeaconPresence.instance,
+                              builder: (context, _) => ListTile(
+                                title: Text(scan.barcode),
+                                subtitle: Text(
+                                  '${scan.direction == MovementDirection.inbound ? 'IN' : 'OUT'} · '
+                                  '${scan.isActive == null
+                                      ? 'BLE unknown'
+                                      : scan.isActive!
+                                      ? 'BLE active'
+                                      : 'BLE not detected'}'
+                                  '${scan.batteryPercent == null ? '' : ' · Battery ~${scan.batteryPercent}%'}',
+                                ),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () => _openHistory(scan.barcode),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ),
+                ),
           ],
         ],
       ),
@@ -158,6 +203,7 @@ class _DashboardPageState extends State<DashboardPage>
 class InventoryApiRecord {
   static ScanRecord fromJson(Map<String, dynamic> item) => ScanRecord.fromMap({
     'id': 0,
+    'sequence': item['sequence'],
     'barcode': item['barcode'],
     'direction': item['direction'],
     'venue': item['venue'],

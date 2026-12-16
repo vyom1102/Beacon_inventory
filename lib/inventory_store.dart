@@ -1,5 +1,6 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
+import 'beacon_name.dart';
 
 enum MovementDirection {
   inbound('in'),
@@ -15,6 +16,7 @@ enum MovementDirection {
 class ScanRecord {
   const ScanRecord({
     required this.id,
+    required this.sequence,
     required this.barcode,
     required this.direction,
     required this.venue,
@@ -29,6 +31,7 @@ class ScanRecord {
   });
 
   final int id;
+  final int sequence;
   final String barcode;
   final MovementDirection direction;
   final String venue;
@@ -43,6 +46,7 @@ class ScanRecord {
 
   factory ScanRecord.fromMap(Map<String, Object?> row) => ScanRecord(
     id: row['id']! as int,
+    sequence: row['sequence'] as int? ?? 0,
     barcode: row['barcode']! as String,
     direction: row['direction'] == 'in'
         ? MovementDirection.inbound
@@ -130,6 +134,36 @@ class InventoryStore {
     return rows.map(ScanRecord.fromMap).toList(growable: false);
   }
 
+  Future<void> updateBattery({
+    required ScanRecord original,
+    required int batteryPercent,
+  }) async {
+    if (batteryPercent < 0 || batteryPercent > 100) {
+      throw StateError('Battery percentage must be from 0 to 100.');
+    }
+    final db = await _db;
+    await db.transaction((transaction) async {
+      final latest = await transaction.query(
+        'scans',
+        where: 'barcode = ?',
+        whereArgs: [original.barcode],
+        orderBy: 'id DESC',
+        limit: 1,
+      );
+      if (latest.isEmpty ||
+          latest.first['id'] != original.id ||
+          latest.first['direction'] != MovementDirection.inbound.value) {
+        throw StateError('Beacon status changed. Refresh and try again.');
+      }
+      await transaction.update(
+        'scans',
+        {'battery_percent': batteryPercent},
+        where: 'id = ?',
+        whereArgs: [original.id],
+      );
+    });
+  }
+
   Future<void> saveScan({
     required String barcode,
     required String venue,
@@ -142,6 +176,8 @@ class InventoryStore {
     required int? batteryPercent,
     required MovementDirection direction,
   }) async {
+    final nameError = validateBeaconName(barcode);
+    if (nameError != null) throw StateError(nameError);
     final db = await _db;
     await db.transaction((transaction) async {
       final previous = await transaction.query(

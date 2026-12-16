@@ -81,6 +81,17 @@ class InventoryApi {
 
   Future<Map<String, dynamic>> dashboard() => _request('GET', '/dashboard');
 
+  Future<void> updateBattery({
+    required ScanRecord original,
+    required int batteryPercent,
+  }) async {
+    await _request(
+      'PATCH',
+      '/beacons/${Uri.encodeComponent(original.barcode)}/battery',
+      {'batteryPercent': batteryPercent, 'expectedSequence': original.sequence},
+    );
+  }
+
   Future<List<ScanRecord>> history(String barcode) async {
     final data = await _request(
       'GET',
@@ -94,6 +105,7 @@ class InventoryApi {
 
   ScanRecord _record(Map<String, dynamic> value) => ScanRecord.fromMap({
     'id': 0,
+    'sequence': value['sequence'],
     'barcode': value['barcode'],
     'direction': value['direction'],
     'venue': value['venue'],
